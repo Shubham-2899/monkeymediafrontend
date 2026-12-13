@@ -17,6 +17,8 @@ export interface AuthContextModel {
   login: boolean;
   isAdmin: boolean;
   loading: boolean;
+  sessionExpired: boolean;
+  renewedCrossTabAt: number;
   setLogin: React.Dispatch<React.SetStateAction<boolean>>;
   logIn(email: string, password: string): Promise<void | UserCredential>;
   signUp(

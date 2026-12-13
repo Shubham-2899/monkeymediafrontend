@@ -1,5 +1,20 @@
 # React + TypeScript + Vite
 
+## Firebase configuration
+
+Create a `.env.local` file in the project root and set the Firebase web app values from Firebase Console > Project settings. Use the variable names expected by this app:
+
+```env
+VITE_APP_FIREBASE_API_KEY=
+VITE_APP_AUTHDOMAIN=
+VITE_APP_PROJECTID=
+VITE_APP_STORAGE_BUCKET=
+VITE_APP_MESSAGING_SENDER_ID=
+VITE_APP_APPID=
+```
+
+Restart the Vite development server after changing environment variables. `.env.local` is ignored by Git; do not commit it. If Firebase still reports `auth/invalid-api-key`, verify that `VITE_APP_FIREBASE_API_KEY` is the API key for the same Firebase project.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:
