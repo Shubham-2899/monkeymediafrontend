@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import Box from "@mui/material/Box";
 import Drawer from "@mui/material/Drawer";
 import Toolbar from "@mui/material/Toolbar";
@@ -24,6 +24,7 @@ import ServerDomains from "./pages/server-domains";
 import Bounces from "./pages/bounces";
 import DnsIcon from "@mui/icons-material/Dns";
 import BounceIcon from "@mui/icons-material/MarkEmailUnread";
+import { usePersistedState } from "../../utils/draftStorage";
 
 const drawerWidth = 240;
 
@@ -63,9 +64,10 @@ const getIcon = (componentName: string) => {
 };
 
 export default function Admin() {
-  const [selectedComponent, setSelectedComponent] = useState<ComponentKey>(
+  const [selectedComponent, setSelectedComponent] = usePersistedState<ComponentKey>(
+    "admin_selected_component",
     () => {
-      // Restore from sessionStorage or default to Users
+      // Fall back to legacy sessionStorage value if present, or default to Users
       const saved = sessionStorage.getItem("admin_selected_component");
       return saved && Object.keys(componentMap).includes(saved)
         ? (saved as ComponentKey)

@@ -19,6 +19,7 @@ import { CampaignService } from "../../utils/campaignService";
 import { useLocation } from "react-router-dom";
 import { Mode, CampaignStats } from "../../Interfaces";
 import TemplateBuilder from "../../components/TemplateBuilder";
+import { usePersistedState } from "../../utils/draftStorage";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -33,33 +34,75 @@ interface AlertState {
   message: string;
 }
 
+interface MailingDraft {
+  from: string;
+  fromName: string;
+  subject: string;
+  templateType: string;
+  emailTemplate: string;
+  offerId: string;
+  campaignId: string;
+  selectedIp: string;
+  mode: Mode;
+  ipMode: "single" | "round-robin";
+  to: string;
+  batchSize: number;
+  delay: number;
+  checkpointInterval: number | "";
+}
+
+const DEFAULT_MAILING_DRAFT: MailingDraft = {
+  from: "",
+  fromName: "",
+  subject: "",
+  templateType: "html",
+  emailTemplate: "",
+  offerId: "",
+  campaignId: "",
+  selectedIp: "",
+  mode: "test",
+  ipMode: "single",
+  to: "",
+  batchSize: 5,
+  delay: 10,
+  checkpointInterval: "",
+};
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const EmailForm: React.FC = () => {
   const location = useLocation();
 
-  // ── Shared form fields ──────────────────────────────────────────────────────
-  const [from, setFrom] = useState("");
-  const [fromName, setFromName] = useState("");
-  const [subject, setSubject] = useState("");
-  const [templateType, setTemplateType] = useState("html");
-  const [emailTemplate, setEmailTemplate] = useState("");
-  const [offerId, setOfferId] = useState("");
-  const [campaignId, setCampaignId] = useState("");
-  const [selectedIp, setSelectedIp] = useState("");
+  // ── Persisted form & config state ───────────────────────────────────────────
+  const [draft, setDraft] = usePersistedState<MailingDraft>(
+    "mailing_form",
+    DEFAULT_MAILING_DRAFT
+  );
+  const {
+    from,
+    fromName,
+    subject,
+    templateType,
+    emailTemplate,
+    offerId,
+    campaignId,
+    selectedIp,
+    mode,
+    ipMode,
+    to,
+    batchSize,
+    delay,
+    checkpointInterval,
+  } = draft;
+
+  const updateField = useCallback(
+    <K extends keyof MailingDraft>(field: K, value: MailingDraft[K]) => {
+      setDraft((prev) => ({ ...prev, [field]: value }));
+    },
+    [setDraft]
+  );
+
   const [serverIps, setServerIps] = useState<IpOption[]>([]);
-
-  // ── Mode ────────────────────────────────────────────────────────────────────
-  const [mode, setMode] = useState<Mode>("test");
-  const [ipMode, setIpMode] = useState<"single" | "round-robin">("single");
-
-  // ── Test / Manual recipients ────────────────────────────────────────────────
-  const [to, setTo] = useState("");
-
-  // ── Bulk campaign config ────────────────────────────────────────────────────
-  const [batchSize, setBatchSize] = useState(5);
-  const [delay, setDelay] = useState(10);
-  const [checkpointInterval, setCheckpointInterval] = useState<number | ''>('');
 
   // ── Campaign live status (fetched from API, survives refresh) ───────────────
   const [campaignStats, setCampaignStats] = useState<CampaignStats | null>(null);
@@ -82,18 +125,17 @@ const EmailForm: React.FC = () => {
         `Campaign "${campaignId}" is still ${campaignStatus}. Clearing the form won't stop it — manage it from the Analytics page.`,
       );
     }
-    setFrom("");
-    setFromName("");
-    setSubject("");
-    setEmailTemplate("");
-    setTemplateType("html");
-    setOfferId("");
-    setCampaignId("");
-    setTo("");
-    setMode("test");
-    setIpMode("single");
+    setDraft((prev) => ({
+      ...DEFAULT_MAILING_DRAFT,
+      selectedIp: prev.selectedIp || serverIps[0]?.value || "",
+      batchSize: prev.batchSize,
+      delay: prev.delay,
+      checkpointInterval: prev.checkpointInterval,
+    }));
     setCampaignStats(null);
-    setAlert({ open: false, severity: "success", message: "" });
+    if (!isActive) {
+      setAlert({ open: false, severity: "success", message: "" });
+    }
   };
 
   // ── Derived campaign status from API ───────────────────────────────────────
@@ -148,12 +190,14 @@ const EmailForm: React.FC = () => {
           })
         );
         setServerIps(options);
-        if (options.length > 0) setSelectedIp(options[0].value);
+        if (options.length > 0) {
+          setDraft((prev) => ({ ...prev, selectedIp: prev.selectedIp || options[0].value }));
+        }
       } catch (err) {
         console.error("Error fetching IPs:", err);
       }
     })();
-  }, []);
+  }, [setDraft]);
 
   // ── Pre-populate from analytics ─────────────────────────────────────────────
   useEffect(() => {
@@ -163,19 +207,26 @@ const EmailForm: React.FC = () => {
     if (!stored) return;
     try {
       const data = JSON.parse(stored);
-      setFrom(data.from || "");
-      setFromName(data.fromName || "");
-      setSubject(data.subject || "");
-      setEmailTemplate(decodeURIComponent(data.emailTemplate || ""));
-      setTemplateType(data.templateType || "html");
-      setOfferId(data.offerId || "");
-      setSelectedIp(data.selectedIp || "");
-      setCampaignId(data.campaignId || "");
-      setBatchSize(data.batchSize || 5);
-      setDelay(data.delay || 10);
-      setMode("bulk");
+      setDraft((prev) => ({
+        ...prev,
+        from: data.from || "",
+        fromName: data.fromName || "",
+        subject: data.subject || "",
+        emailTemplate: decodeURIComponent(data.emailTemplate || ""),
+        templateType: data.templateType || "html",
+        offerId: data.offerId || "",
+        selectedIp: data.selectedIp || prev.selectedIp || "",
+        campaignId: data.campaignId || "",
+        batchSize: data.batchSize || 5,
+        delay: data.delay || 10,
+        mode: "bulk",
+      }));
+      const timer = window.setTimeout(() => {
+        localStorage.removeItem("prepopulateMailingCampaign");
+      }, 1000);
+      return () => window.clearTimeout(timer);
     } catch { /* ignore */ }
-  }, [location.search]);
+  }, [location.search, setDraft]);
 
   // ── Validation ──────────────────────────────────────────────────────────────
   const validateSharedFields = (): boolean => {
@@ -369,7 +420,7 @@ const EmailForm: React.FC = () => {
             <Typography variant="subtitle2" fontWeight={600}>Server IP</Typography>
             <Select
               value={selectedIp || serverIps[0]?.value || ""}
-              onChange={(e: SelectChangeEvent) => setSelectedIp(e.target.value)}
+              onChange={(e: SelectChangeEvent) => updateField("selectedIp", e.target.value)}
               displayEmpty fullWidth size="small"
             >
               {serverIps.map((ip) => (
@@ -386,12 +437,12 @@ const EmailForm: React.FC = () => {
             <Stack spacing={1.5}>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
                 <TextField label="From Email" value={from} size="small" fullWidth
-                  onChange={(e) => setFrom(e.target.value)} placeholder="sender@domain.com" />
+                  onChange={(e) => updateField("from", e.target.value)} placeholder="sender@domain.com" />
                 <TextField label="From Name" value={fromName} size="small" fullWidth
-                  onChange={(e) => setFromName(e.target.value)} placeholder="Sender Name" />
+                  onChange={(e) => updateField("fromName", e.target.value)} placeholder="Sender Name" />
               </Stack>
               <TextField label="Subject" value={subject} size="small" fullWidth
-                onChange={(e) => setSubject(e.target.value)} />
+                onChange={(e) => updateField("subject", e.target.value)} />
 
               {/* Recipients — only for test and manual */}
               {(mode === "test" || mode === "manual") && (
@@ -402,7 +453,7 @@ const EmailForm: React.FC = () => {
                   <TextareaAutosize
                     minRows={3}
                     value={to}
-                    onChange={(e) => setTo(e.target.value)}
+                    onChange={(e) => updateField("to", e.target.value)}
                     placeholder="email1@example.com, email2@example.com"
                     style={{ width: "100%", padding: "8px", fontFamily: "inherit", fontSize: 14, borderRadius: 4, border: "1px solid #ccc", resize: "vertical" }}
                   />
@@ -413,7 +464,7 @@ const EmailForm: React.FC = () => {
               <Stack direction="row" spacing={2} alignItems="center">
                 <FormControl component="fieldset">
                   <Typography variant="caption" color="text.secondary">Template Type</Typography>
-                  <RadioGroup row value={templateType} onChange={(e) => setTemplateType(e.target.value)}>
+                  <RadioGroup row value={templateType} onChange={(e) => updateField("templateType", e.target.value)}>
                     <FormControlLabel value="plain" control={<Radio size="small" />} label="Plain" />
                     <FormControlLabel value="html" control={<Radio size="small" />} label="HTML" />
                   </RadioGroup>
@@ -444,7 +495,7 @@ const EmailForm: React.FC = () => {
                 <TextareaAutosize
                   minRows={5} maxRows={12}
                   value={emailTemplate}
-                  onChange={(e) => setEmailTemplate(e.target.value)}
+                  onChange={(e) => updateField("emailTemplate", e.target.value)}
                   placeholder={`Enter ${templateType} email template`}
                   style={{ width: "100%", padding: "8px", fontFamily: "monospace", fontSize: 13, borderRadius: 4, border: "1px solid #ccc", resize: "vertical" }}
                 />
@@ -459,12 +510,12 @@ const EmailForm: React.FC = () => {
 
             {/* Offer ID */}
             <TextField label="Offer ID" value={offerId} size="small" fullWidth
-              onChange={(e) => setOfferId(e.target.value)} placeholder="Enter Offer ID" />
+              onChange={(e) => updateField("offerId", e.target.value)} placeholder="Enter Offer ID" />
 
             {/* Campaign ID */}
             <Box sx={{ position: "relative" }}>
               <TextField label="Campaign ID" value={campaignId} size="small" fullWidth
-                onChange={(e) => setCampaignId(e.target.value)} placeholder="Enter Campaign ID"
+                onChange={(e) => updateField("campaignId", e.target.value)} placeholder="Enter Campaign ID"
                 InputProps={{
                   endAdornment: (
                     <Tooltip title="Must match the campaign ID used when uploading recipients." arrow>
@@ -479,7 +530,7 @@ const EmailForm: React.FC = () => {
             {mode === "bulk" && (
               <Stack direction="row" spacing={1.5}>
                 <TextField label="Batch Size" type="number" value={batchSize} size="small" fullWidth
-                  onChange={(e) => setBatchSize(Number(e.target.value))}
+                  onChange={(e) => updateField("batchSize", Number(e.target.value))}
                   InputProps={{
                     endAdornment: (
                       <Tooltip title="Emails per batch" arrow>
@@ -489,7 +540,7 @@ const EmailForm: React.FC = () => {
                   }}
                 />
                 <TextField label="Delay (s)" type="number" value={delay} size="small" fullWidth
-                  onChange={(e) => setDelay(Number(e.target.value))}
+                  onChange={(e) => updateField("delay", Number(e.target.value))}
                   InputProps={{
                     endAdornment: (
                       <Tooltip title="Seconds between batches" arrow>
@@ -510,7 +561,7 @@ const EmailForm: React.FC = () => {
                 size="small"
                 fullWidth
                 placeholder="500"
-                onChange={(e) => setCheckpointInterval(e.target.value === '' ? '' : Number(e.target.value))}
+                onChange={(e) => updateField("checkpointInterval", e.target.value === '' ? '' : Number(e.target.value))}
                 InputProps={{
                   endAdornment: (
                     <Tooltip title="Pause and run inbox check every N emails sent. Leave blank for default (500)." arrow>
@@ -528,8 +579,12 @@ const EmailForm: React.FC = () => {
               <Typography variant="subtitle2" fontWeight={600} gutterBottom>Mode</Typography>
               <FormControl component="fieldset">
                 <RadioGroup value={mode} onChange={(e) => {
-                  setMode(e.target.value as Mode);
-                  if (e.target.value !== "bulk") setIpMode("single");
+                  const nextMode = e.target.value as Mode;
+                  setDraft((prev) => ({
+                    ...prev,
+                    mode: nextMode,
+                    ipMode: nextMode !== "bulk" ? "single" : prev.ipMode,
+                  }));
                 }}>
                   <FormControlLabel value="test" control={<Radio size="small" />}
                     label={<Chip label="Test" size="small" color="primary" variant={mode === "test" ? "filled" : "outlined"} />} />
@@ -547,7 +602,7 @@ const EmailForm: React.FC = () => {
                 <Typography variant="subtitle2" fontWeight={600} color="#1976d2" gutterBottom>
                   IP Rotation
                 </Typography>
-                <RadioGroup row value={ipMode} onChange={(e) => setIpMode(e.target.value as "single" | "round-robin")}>
+                <RadioGroup row value={ipMode} onChange={(e) => updateField("ipMode", e.target.value as "single" | "round-robin")}>
                   <FormControlLabel value="single" control={<Radio size="small" />}
                     label={<Chip label="Single IP" size="small" variant={ipMode === "single" ? "filled" : "outlined"} />} />
                   <FormControlLabel value="round-robin" control={<Radio size="small" />}
@@ -741,7 +796,7 @@ const EmailForm: React.FC = () => {
       {builderOpen && (
         <TemplateBuilder
           initialValue={emailTemplate}
-          onUse={(html) => setEmailTemplate(html)}
+          onUse={(html) => updateField("emailTemplate", html)}
           onClose={() => setBuilderOpen(false)}
         />
       )}

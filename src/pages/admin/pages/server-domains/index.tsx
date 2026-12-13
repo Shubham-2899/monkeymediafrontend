@@ -17,6 +17,7 @@ import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { apiGet, apiPost, apiPut, apiDelete, apiPatch } from "../../../../utils/api";
 import { ServerDomain, ServerDomainIp } from "../../../../Interfaces";
+import { usePersistedState } from "../../../../utils/draftStorage";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const emptyIp = () => ({ ip: "", isMainIp: false, wentSpam: false, provider: "" });
@@ -268,7 +269,10 @@ const IpRows: React.FC<{
 const ServerDomains: React.FC = () => {
   const [servers, setServers] = useState<ServerDomain[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = usePersistedState<string | null>(
+    "admin_server_domains_expanded",
+    null
+  );
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: "success" | "error" }>
     ({ open: false, message: "", severity: "success" });
 
