@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
 import {
   Box, Button, TextField, TextareaAutosize, Typography, Radio,
   RadioGroup, FormControlLabel, FormControl, CircularProgress,
@@ -19,6 +19,11 @@ import { CampaignService } from "../../utils/campaignService";
 import { useLocation } from "react-router-dom";
 import { Mode, CampaignStats } from "../../Interfaces";
 import TemplateBuilder from "../../components/TemplateBuilder";
+import {
+  buildTemplatePreviewHtml,
+  findBareDomainLinksInHtml,
+  normalizeBareDomainLinksInHtml,
+} from "../../utils/urlUtils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -199,10 +204,37 @@ const EmailForm: React.FC = () => {
     return emails;
   };
 
+  const bareDomainLinks = useMemo(
+    () => (templateType === "html" ? findBareDomainLinksInHtml(emailTemplate) : []),
+    [emailTemplate, templateType]
+  );
+
+  const getNormalizedEmailTemplate = useCallback(() => {
+    if (templateType !== "html") return emailTemplate;
+    const { html, fixedCount } = normalizeBareDomainLinksInHtml(emailTemplate);
+    if (fixedCount > 0) {
+      setEmailTemplate(html);
+    }
+    return html;
+  }, [emailTemplate, templateType]);
+
+  const handleFixTemplateLinks = () => {
+    const { html, fixedCount } = normalizeBareDomainLinksInHtml(emailTemplate);
+    if (fixedCount > 0) {
+      setEmailTemplate(html);
+      showAlert("success", `Added https:// to ${fixedCount} link(s) in the template.`);
+    }
+  };
+
   // ── Preview ─────────────────────────────────────────────────────────────────
   const handlePreview = () => {
+    const normalizedTemplate = getNormalizedEmailTemplate();
+    const previewHtml =
+      templateType === "html"
+        ? buildTemplatePreviewHtml(normalizedTemplate)
+        : normalizedTemplate;
     const w = window.open();
-    if (w) { w.document.write(emailTemplate); w.document.close(); }
+    if (w) { w.document.write(previewHtml); w.document.close(); }
   };
 
   // ── Mode 1: Test ─────────────────────────────────────────────────────────────
@@ -213,11 +245,12 @@ const EmailForm: React.FC = () => {
 
     setLoading(true);
     try {
+      const normalizedTemplate = getNormalizedEmailTemplate();
       const response = await CampaignService.createCampaign({
         campaignId, from, fromName, subject,
         to: toEmails,
         templateType: templateType as "html" | "plain",
-        emailTemplate: encodeURIComponent(emailTemplate),
+        emailTemplate: encodeURIComponent(normalizedTemplate),
         mode: "test",
         offerId, selectedIp, batchSize, delay,
       });
@@ -240,11 +273,12 @@ const EmailForm: React.FC = () => {
 
     setLoading(true);
     try {
+      const normalizedTemplate = getNormalizedEmailTemplate();
       const response = await CampaignService.createCampaign({
         campaignId, from, fromName, subject,
         to: toEmails,
         templateType: templateType as "html" | "plain",
-        emailTemplate: encodeURIComponent(emailTemplate),
+        emailTemplate: encodeURIComponent(normalizedTemplate),
         mode: "manual",
         offerId, selectedIp, batchSize, delay,
       });
@@ -262,11 +296,12 @@ const EmailForm: React.FC = () => {
 
     setLoading(true);
     try {
+      const normalizedTemplate = getNormalizedEmailTemplate();
       const response = await CampaignService.createCampaign({
         campaignId, from, fromName, subject,
         to: [],
         templateType: templateType as "html" | "plain",
-        emailTemplate: encodeURIComponent(emailTemplate),
+        emailTemplate: encodeURIComponent(normalizedTemplate),
         mode: "bulk",
         offerId, selectedIp, batchSize, delay, ipMode,
         ...(checkpointInterval !== '' && { checkpointInterval: Number(checkpointInterval) }),
@@ -308,11 +343,12 @@ const EmailForm: React.FC = () => {
 
     setLoading(true);
     try {
+      const normalizedTemplate = getNormalizedEmailTemplate();
       const response = await CampaignService.resumeCampaign({
         campaignId, from, fromName, subject,
         to: [],
         templateType: templateType as "html" | "plain",
-        emailTemplate: encodeURIComponent(emailTemplate),
+        emailTemplate: encodeURIComponent(normalizedTemplate),
         mode: "bulk",
         offerId, selectedIp, batchSize, delay, ipMode,
         ...(checkpointInterval !== '' && { checkpointInterval: Number(checkpointInterval) }),
@@ -448,6 +484,26 @@ const EmailForm: React.FC = () => {
                   placeholder={`Enter ${templateType} email template`}
                   style={{ width: "100%", padding: "8px", fontFamily: "monospace", fontSize: 13, borderRadius: 4, border: "1px solid #ccc", resize: "vertical" }}
                 />
+                {bareDomainLinks.length > 0 && (
+                  <Alert
+                    severity="warning"
+                    sx={{ mt: 1, fontSize: 12, alignItems: "center" }}
+                    action={
+                      <Button
+                        color="inherit"
+                        size="small"
+                        onClick={handleFixTemplateLinks}
+                        sx={{ textTransform: "none", fontWeight: 600, whiteSpace: "nowrap" }}
+                      >
+                        Add https://
+                      </Button>
+                    }
+                  >
+                    {bareDomainLinks.length} link(s) missing <code>https://</code> (e.g.{" "}
+                    <code>{bareDomainLinks[0]}</code>). Without <code>https://</code>, links resolve
+                    relative to this site in preview and break in sent emails.
+                  </Alert>
+                )}
               </Box>
             </Stack>
           </Card>

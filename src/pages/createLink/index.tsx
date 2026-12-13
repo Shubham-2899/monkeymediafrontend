@@ -20,6 +20,7 @@ import { encrypt } from "../../utils/crypto";
 import LinkIcon from "@mui/icons-material/Link";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CheckIcon from "@mui/icons-material/Check";
+import { ensureHttpProtocol, normalizeBaseDomain } from "../../utils/urlUtils";
 
 interface CreateLinkProps {}
 
@@ -54,7 +55,18 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
   }, [alert]);
 
   const handleAddOffer = async () => {
-    if (!domain || !offerId || !linkPattern || !redirectLink) {
+    const normalizedDomain = normalizeBaseDomain(domain);
+    const normalizedRedirectUrl = ensureHttpProtocol(redirectLink);
+    const trimmedOfferId = offerId.trim();
+    const trimmedLinkPattern = linkPattern.trim();
+    const trimmedCampaignId = campaignId.trim();
+
+    if (
+      !normalizedDomain ||
+      !trimmedOfferId ||
+      !trimmedLinkPattern ||
+      !normalizedRedirectUrl
+    ) {
       setAlert({
         open: true,
         severity: "error",
@@ -62,19 +74,27 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
       });
       return;
     }
+
+    if (normalizedDomain !== domain) setDomain(normalizedDomain);
+    if (normalizedRedirectUrl !== redirectLink) {
+      setRedirectLink(normalizedRedirectUrl);
+    }
     setLoading(true);
 
     try {
       const response = await apiPost("/url", {
-        url: redirectLink,
-        offerId: offerId,
-        domain: domain,
-        linkPattern: linkPattern,
+        url: normalizedRedirectUrl,
+        offerId: trimmedOfferId,
+        domain: normalizedDomain,
+        linkPattern: trimmedLinkPattern,
         linkType: linkType,
-        campaignId: campaignId,
+        campaignId: trimmedCampaignId,
       });
-      setGeneratedLink(response.data.finalRedirectLink);
-      console.log(`Generated Link: ${response.data.finalRedirectLink}`);
+      const finalLink = ensureHttpProtocol(
+        String(response.data.finalRedirectLink ?? "")
+      );
+      setGeneratedLink(finalLink);
+      console.log(`Generated Link: ${finalLink}`);
       setAlert({
         open: true,
         severity: "success",
@@ -93,7 +113,11 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
   };
 
   const handleOpenTrackLinkCreation = () => {
-    if (!domain || !offerId || !campaignId) {
+    const normalizedDomain = normalizeBaseDomain(domain);
+    const trimmedOfferId = offerId.trim();
+    const trimmedCampaignId = campaignId.trim();
+
+    if (!normalizedDomain || !trimmedOfferId || !trimmedCampaignId) {
       setAlert({
         open: true,
         severity: "error",
@@ -101,15 +125,16 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
       });
       return;
     }
+
+    if (normalizedDomain !== domain) setDomain(normalizedDomain);
     setLoading(true);
 
     try {
-      const param = `campaignId=${campaignId}&offerId=${offerId}`;
+      const param = `campaignId=${trimmedCampaignId}&offerId=${trimmedOfferId}`;
       const urlEncodedParam = encrypt(param);
-      setGeneratedLink(`${domain}/content/${urlEncodedParam}`);
-      console.log(
-        `Generated Open track Link: ${domain}/content/${urlEncodedParam}`
-      );
+      const openTrackLink = `${normalizedDomain}/content/${urlEncodedParam}`;
+      setGeneratedLink(openTrackLink);
+      console.log(`Generated Open track Link: ${openTrackLink}`);
       setAlert({
         open: true,
         severity: "success",
@@ -127,9 +152,13 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
     }
   };
 
+  const displayGeneratedLink = generatedLink
+    ? ensureHttpProtocol(generatedLink)
+    : "";
+
   const handleCopyToClipboard = () => {
-    if (generatedLink) {
-      navigator.clipboard.writeText(generatedLink).then(
+    if (displayGeneratedLink) {
+      navigator.clipboard.writeText(displayGeneratedLink).then(
         () => {
           setCopied(true);
           setTimeout(() => setCopied(false), 2000);
@@ -265,6 +294,11 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   size="small"
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
+                  onBlur={() => {
+                    if (domain.trim()) {
+                      setDomain(normalizeBaseDomain(domain));
+                    }
+                  }}
                   placeholder="https://healthcare.info"
                   fullWidth
                   sx={{
@@ -393,6 +427,11 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   size="small"
                   value={redirectLink}
                   onChange={(e) => setRedirectLink(e.target.value)}
+                  onBlur={() => {
+                    if (redirectLink.trim()) {
+                      setRedirectLink(ensureHttpProtocol(redirectLink));
+                    }
+                  }}
                   placeholder="https://example.com/redirect"
                   fullWidth
                   disabled={linkType === "Open Track link"}
@@ -443,7 +482,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
         </form>
 
         {/* Generated Link Display */}
-        {generatedLink && (
+        {displayGeneratedLink && (
           <Box
             sx={{
               mt: 4,
@@ -469,7 +508,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   wordBreak: "break-all",
                 }}
               >
-                {generatedLink}
+                {displayGeneratedLink}
               </Typography>
               <Button
                 variant="outlined"
