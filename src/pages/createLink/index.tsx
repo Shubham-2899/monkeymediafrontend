@@ -55,6 +55,8 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
   }, [alert]);
 
   const handleAddOffer = async () => {
+    // Normalize bare domains (e.g. "thunderolive.info" copied from Server Domains)
+    // and ensure redirect URLs include http:// or https:// before calling /url.
     const normalizedDomain = normalizeBaseDomain(domain);
     const normalizedRedirectUrl = ensureHttpProtocol(redirectLink);
     const trimmedOfferId = offerId.trim();
@@ -90,6 +92,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
         linkType: linkType,
         campaignId: trimmedCampaignId,
       });
+      // Guard against protocol-less links even if the backend echoes a bare domain back.
       const finalLink = ensureHttpProtocol(
         String(response.data.finalRedirectLink ?? "")
       );
@@ -113,6 +116,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
   };
 
   const handleOpenTrackLinkCreation = () => {
+    // Normalize domain so Open Track URLs always have a scheme and no double slash before /content.
     const normalizedDomain = normalizeBaseDomain(domain);
     const trimmedOfferId = offerId.trim();
     const trimmedCampaignId = campaignId.trim();
@@ -152,6 +156,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
     }
   };
 
+  // Keep display and clipboard copy in sync with the normalized URL format.
   const displayGeneratedLink = generatedLink
     ? ensureHttpProtocol(generatedLink)
     : "";
@@ -295,6 +300,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
                   onBlur={() => {
+                    // Format immediately on blur so the user sees the exact URL that will be used.
                     if (domain.trim()) {
                       setDomain(normalizeBaseDomain(domain));
                     }

@@ -1,10 +1,10 @@
-import React, { useState, useCallback, useRef, useMemo } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import CodeMirror, { ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { html } from "@codemirror/lang-html";
 import { search, openSearchPanel } from "@codemirror/search";
 import { vscodeDark } from "@uiw/codemirror-theme-vscode";
 import {
-  Alert, Box, Stack, Button, IconButton, Tooltip,
+  Box, Stack, Button, IconButton, Tooltip,
   TextField, ToggleButton, ToggleButtonGroup,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
@@ -14,11 +14,6 @@ import DesktopWindowsIcon from "@mui/icons-material/DesktopWindows";
 import PhoneIphoneIcon from "@mui/icons-material/PhoneIphone";
 import DataObjectIcon from "@mui/icons-material/DataObject";
 import CheckIcon from "@mui/icons-material/Check";
-import {
-  buildTemplatePreviewHtml,
-  findBareDomainLinksInHtml,
-  normalizeBareDomainLinksInHtml,
-} from "../utils/urlUtils";
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -87,27 +82,9 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({
     });
   }, [code]);
 
-  const bareDomainLinks = useMemo(() => findBareDomainLinksInHtml(code), [code]);
-
-  const previewSrcDoc = useMemo(
-    () =>
-      code
-        ? buildTemplatePreviewHtml(code)
-        : "<p style='color:#aaa;padding:24px;font-family:sans-serif'>Start typing HTML to see a preview…</p>",
-    [code]
-  );
-
-  const handleFixLinks = useCallback(() => {
-    const { html, fixedCount } = normalizeBareDomainLinksInHtml(code);
-    if (fixedCount > 0) {
-      setCode(html);
-    }
-  }, [code]);
-
   // ── Use template — inject back into campaign form ───────────────────────────
   const handleUse = () => {
-    const { html } = normalizeBareDomainLinksInHtml(code);
-    onUse(html);
+    onUse(code);
     onClose();
   };
 
@@ -311,25 +288,6 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({
           </Stack>
 
           {/* Preview iframe */}
-          {bareDomainLinks.length > 0 && (
-            <Alert
-              severity="warning"
-              sx={{ borderRadius: 0, py: 0.5, fontSize: 12, flexShrink: 0, alignItems: "center" }}
-              action={
-                <Button
-                  color="inherit"
-                  size="small"
-                  onClick={handleFixLinks}
-                  sx={{ textTransform: "none", fontWeight: 600, whiteSpace: "nowrap" }}
-                >
-                  Add https://
-                </Button>
-              }
-            >
-              {bareDomainLinks.length} link(s) missing <code>https://</code> (e.g.{" "}
-              <code>{bareDomainLinks[0]}</code>).
-            </Alert>
-          )}
           <Box
             sx={{
               flex: 1,
@@ -346,9 +304,9 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({
               <Box sx={{ width: "100%", height: "100%" }}>
                 <iframe
                   title="Email Preview"
-                  srcDoc={previewSrcDoc}
+                  srcDoc={code || "<p style='color:#aaa;padding:24px;font-family:sans-serif'>Start typing HTML to see a preview…</p>"}
                   style={{ width: "100%", height: "100%", border: "none", display: "block" }}
-                  sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                  sandbox="allow-same-origin"
                 />
               </Box>
             ) : (
@@ -377,8 +335,8 @@ const TemplateBuilder: React.FC<TemplateBuilderProps> = ({
               >
                 <iframe
                   title="Email Preview Mobile"
-                  srcDoc={previewSrcDoc}
-                  sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                  srcDoc={code || "<p style='color:#aaa;padding:24px;font-family:sans-serif'>Start typing HTML to see a preview…</p>"}
+                  sandbox="allow-same-origin"
                 />
               </Box>
             )}
