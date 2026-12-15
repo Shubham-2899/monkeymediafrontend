@@ -128,7 +128,11 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
       const previousUid = currentUidRef.current;
       const isDifferentUser = Boolean(previousUid && previousUid !== payload.uid);
 
-      lastBroadcastTokenRef.current = payload.token;
+      // Only tokens received from another tab count as already broadcast; marking local ones
+      // here would make broadcastSession skip announcing this tab's own login or refresh.
+      if (fromCrossTab) {
+        lastBroadcastTokenRef.current = payload.token;
+      }
       setStoredAuthToken(payload.token);
       currentUidRef.current = payload.uid;
       userInfoRef.current = {

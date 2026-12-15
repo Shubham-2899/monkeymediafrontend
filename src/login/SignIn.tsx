@@ -25,6 +25,8 @@ const Signin = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { logIn, setLogin, renewedCrossTabAt } = useUserAuth();
+  // Renewals from before this page opened must not trigger a redirect (causes a loop after logout).
+  const renewedAtMountRef = React.useRef(renewedCrossTabAt);
 
   const [password, setPassword] = useState("");
 
@@ -56,7 +58,7 @@ const Signin = () => {
   // If another tab renewed the session while this tab was waiting on /signin,
   // automatically return to the user's original URL.
   useEffect(() => {
-    if (renewedCrossTabAt > 0) {
+    if (renewedCrossTabAt > renewedAtMountRef.current) {
       navigate(redirectTarget, { replace: true });
     }
   }, [renewedCrossTabAt, navigate, redirectTarget]);
