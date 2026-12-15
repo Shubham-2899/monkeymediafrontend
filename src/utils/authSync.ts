@@ -151,7 +151,10 @@ export function subscribeAuthSync(
  * Ask sibling tabs with an active Firebase user to force-refresh the ID token
  * and broadcast AUTH_RENEWED back. Resolves with the new token or null on timeout.
  */
-export function requestCrossTabTokenRefresh(timeoutMs = 2000): Promise<string | null> {
+export function requestCrossTabTokenRefresh(
+  timeoutMs = 2000,
+  excludeToken?: string | null
+): Promise<string | null> {
   const channel = getChannel();
   if (!channel) return Promise.resolve(null);
 
@@ -159,6 +162,9 @@ export function requestCrossTabTokenRefresh(timeoutMs = 2000): Promise<string | 
 
   return new Promise((resolve) => {
     let settled = false;
+    const isUsable = (candidate: string | null | undefined): candidate is string =>
+      Boolean(candidate && candidate !== excludeToken && isTokenFresh(candidate, 10_000));
+
     const finish = (token: string | null) => {
       if (settled) return;
       settled = true;
@@ -170,16 +176,16 @@ export function requestCrossTabTokenRefresh(timeoutMs = 2000): Promise<string | 
     const unsubscribe = subscribeAuthSync((msg) => {
       if (
         (msg.type === "AUTH_RENEWED" || msg.type === "SYNC_RESPONSE") &&
-        isTokenFresh(msg.payload.token, 10_000)
+        isUsable(msg.payload.token)
       ) {
         finish(msg.payload.token);
       }
     });
 
     const timer = window.setTimeout(() => {
-      // Fallback: check if another listener already wrote a fresh token
+      // Fallback: ignore the already-rejected token so we do not retry with the same bad JWT.
       const latest = getStoredAuthToken();
-      finish(isTokenFresh(latest, 10_000) ? latest : null);
+      finish(isUsable(latest) ? latest : null);
     }, timeoutMs);
 
     postAuthSyncMessage({

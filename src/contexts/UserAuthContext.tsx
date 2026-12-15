@@ -9,7 +9,7 @@ import {
   User,
   setPersistence,
   sendPasswordResetEmail,
-  browserSessionPersistence,
+  browserLocalPersistence,
 } from "firebase/auth";
 import { auth, getIdToken } from "../../firebase";
 import { AuthContextModel, AuthProviderProps } from "../Interfaces/index";
@@ -162,7 +162,10 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
   async function logIn(email: string, password: string) {
     isExplicitLogoutRef.current = false;
-    await setPersistence(auth, browserSessionPersistence);
+    // Use local persistence so Firebase shares auth.currentUser across tabs and reloads,
+    // allowing silent token refresh even if the original login tab is closed.
+    // BroadcastChannel still handles instant cross-tab logout and banner dismissal.
+    await setPersistence(auth, browserLocalPersistence);
     const res = await signInWithEmailAndPassword(auth, email, password);
     const token = await res.user.getIdToken();
     if (token) {
@@ -216,7 +219,8 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
   async function googleSignIn() {
     isExplicitLogoutRef.current = false;
-    await setPersistence(auth, browserSessionPersistence);
+    // Match email/password persistence so auth.currentUser stays available in sibling tabs.
+    await setPersistence(auth, browserLocalPersistence);
     const googleAuthProvider = new GoogleAuthProvider();
     return signInWithPopup(auth, googleAuthProvider);
   }
@@ -296,7 +300,24 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
     const unsubscribeAuth = onIdTokenChanged(auth, async (currentuser) => {
       if (currentuser) {
         isExplicitLogoutRef.current = false;
-        const firebaseToken = await currentuser.getIdToken();
+        let firebaseToken: string;
+        try {
+          firebaseToken = await currentuser.getIdToken();
+        } catch (error) {
+          // Avoid leaving loading=true if a persisted session's refresh token was revoked or fails.
+          // Keep the current page mounted via sessionExpired when a user was already active.
+          console.error("Error fetching Firebase ID token:", error);
+          setStoredAuthToken(null);
+          if (currentUidRef.current) {
+            setSessionExpired(true);
+          } else {
+            setUser(null);
+            setLogin(false);
+            setIsAdmin(false);
+          }
+          setLoading(false);
+          return;
+        }
         const firebaseClaims = decodeAuthToken(firebaseToken);
 
         // Keep a fresher cross-tab token for the same user if another tab renewed more recently

@@ -57,7 +57,7 @@ async function refreshTokenSingleFlight(failedToken: string | null): Promise<str
     }
 
     // Ask any open sibling tab that holds a live Firebase user to refresh and broadcast
-    const crossTabToken = await requestCrossTabTokenRefresh(2000);
+    const crossTabToken = await requestCrossTabTokenRefresh(2000, failedToken);
     if (crossTabToken && isTokenFresh(crossTabToken, 10_000)) {
       setStoredAuthToken(crossTabToken);
       return crossTabToken;
@@ -112,23 +112,22 @@ async function executeRequest(
     if (error.response) {
       console.error(`Error with ${requestConfig.url}:`, error.response.data);
 
-      if (!hasRetried && (status === 401 || status === 403)) {
-        const renewedToken = await refreshTokenSingleFlight(tokenUsed);
-        if (renewedToken) {
-          return executeRequest(
-            requestConfig,
-            customBaseUrl,
-            additionalHeaders,
-            true,
-            renewedToken
-          );
+      // Only 401 indicates a missing/expired/invalid token; 403 means an authenticated
+      // user lacks permission and should fail immediately without refreshing or showing the banner.
+      if (status === 401) {
+        if (!hasRetried) {
+          const renewedToken = await refreshTokenSingleFlight(tokenUsed);
+          if (renewedToken) {
+            return executeRequest(
+              requestConfig,
+              customBaseUrl,
+              additionalHeaders,
+              true,
+              renewedToken
+            );
+          }
         }
-        if (status === 401) {
-          // Keep page mounted and drafts intact; notify UserAuthContext so cross-tab re-login can resume
-          setStoredAuthToken(null);
-          emitSessionExpiredSignal();
-        }
-      } else if (hasRetried && status === 401) {
+        // Keep page mounted and drafts intact; notify UserAuthContext so cross-tab re-login can resume
         setStoredAuthToken(null);
         emitSessionExpiredSignal();
       }
