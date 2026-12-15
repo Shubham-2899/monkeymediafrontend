@@ -21,6 +21,19 @@ import LinkIcon from "@mui/icons-material/Link";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CheckIcon from "@mui/icons-material/Check";
 
+// Prepends https:// when a domain has no http:// or https:// scheme and strips trailing slashes.
+// Explicit http:// is preserved; without a scheme, links resolve relative to mailing.raspixmedia.com.
+const normalizeDomain = (rawDomain: string): string => {
+  const trimmed = rawDomain.trim();
+  if (!trimmed) return "";
+  const withProtocol = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : trimmed.startsWith("//")
+      ? `https:${trimmed}`
+      : `https://${trimmed}`;
+  return withProtocol.replace(/\/+$/, "");
+};
+
 interface CreateLinkProps {}
 
 const CreateLink: React.FC<CreateLinkProps> = () => {
@@ -54,7 +67,8 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
   }, [alert]);
 
   const handleAddOffer = async () => {
-    if (!domain || !offerId || !linkPattern || !redirectLink) {
+    const normalizedDomain = normalizeDomain(domain);
+    if (!normalizedDomain || !offerId || !linkPattern || !redirectLink) {
       setAlert({
         open: true,
         severity: "error",
@@ -62,13 +76,14 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
       });
       return;
     }
+    if (normalizedDomain !== domain) setDomain(normalizedDomain);
     setLoading(true);
 
     try {
       const response = await apiPost("/url", {
         url: redirectLink,
         offerId: offerId,
-        domain: domain,
+        domain: normalizedDomain,
         linkPattern: linkPattern,
         linkType: linkType,
         campaignId: campaignId,
@@ -93,7 +108,8 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
   };
 
   const handleOpenTrackLinkCreation = () => {
-    if (!domain || !offerId || !campaignId) {
+    const normalizedDomain = normalizeDomain(domain);
+    if (!normalizedDomain || !offerId || !campaignId) {
       setAlert({
         open: true,
         severity: "error",
@@ -101,14 +117,15 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
       });
       return;
     }
+    if (normalizedDomain !== domain) setDomain(normalizedDomain);
     setLoading(true);
 
     try {
       const param = `campaignId=${campaignId}&offerId=${offerId}`;
       const urlEncodedParam = encrypt(param);
-      setGeneratedLink(`${domain}/content/${urlEncodedParam}`);
+      setGeneratedLink(`${normalizedDomain}/content/${urlEncodedParam}`);
       console.log(
-        `Generated Open track Link: ${domain}/content/${urlEncodedParam}`
+        `Generated Open track Link: ${normalizedDomain}/content/${urlEncodedParam}`
       );
       setAlert({
         open: true,
@@ -265,6 +282,10 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   size="small"
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
+                  onBlur={() => {
+                    // Format immediately so the user sees the exact domain URL being submitted.
+                    if (domain.trim()) setDomain(normalizeDomain(domain));
+                  }}
                   placeholder="https://healthcare.info"
                   fullWidth
                   sx={{
