@@ -5,7 +5,7 @@ import {
   initializeAuth,
 } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { setStoredAuthToken } from "./src/utils/authSync";
+import { getLogoutMarker, recordClockSkew, setStoredAuthToken } from "./src/utils/authSync";
 
 const apiKey = import.meta.env.VITE_APP_FIREBASE_API_KEY?.trim();
 if (!apiKey) {
@@ -45,10 +45,17 @@ export const getIdToken = async (forceRefresh = false): Promise<string | null> =
     return inFlightRefresh;
   }
 
+  const logoutMarker = getLogoutMarker();
+
   const fetchToken = async (): Promise<string | null> => {
     try {
       const idToken = await currentUser.getIdToken(forceRefresh);
+      // The user may have logged out while this was in flight; never store a token after that.
+      if (auth.currentUser?.uid !== currentUser.uid || getLogoutMarker() !== logoutMarker) {
+        return null;
+      }
       if (idToken) {
+        if (forceRefresh) recordClockSkew(idToken);
         setStoredAuthToken(idToken);
       }
       return idToken || null;

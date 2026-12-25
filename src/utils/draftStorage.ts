@@ -74,6 +74,8 @@ export function usePersistedState<T>(
 
   const prevUidRef = useRef<string | null>(uid);
   const skipNextWriteRef = useRef<boolean>(false);
+  // Edit not yet written to storage, with the user it belongs to
+  const pendingRef = useRef<{ value: T; uid: string | null } | null>(null);
 
   // Re-hydrate if user UID resolves or changes (e.g., after re-login/account switch)
   useEffect(() => {
@@ -103,7 +105,9 @@ export function usePersistedState<T>(
       skipNextWriteRef.current = false;
       return;
     }
+    pendingRef.current = { value: state, uid };
     const timer = window.setTimeout(() => {
+      pendingRef.current = null;
       writeDraft(pageKey, state, uid);
     }, debounceMs);
 
@@ -112,20 +116,26 @@ export function usePersistedState<T>(
     };
   }, [pageKey, state, uid, debounceMs]);
 
-  // Flush immediately before tab unload/hide so last keystroke is never lost
+  // Flush on tab unload/hide, unmount (in-app navigation, logout redirect) and account
+  // change, so the last keystroke is never lost
   useEffect(() => {
     const flush = () => {
-      writeDraft(pageKey, latestRef.current, uid);
+      const pending = pendingRef.current;
+      if (!pending) return;
+      pendingRef.current = null;
+      writeDraft(pageKey, pending.value, pending.uid);
     };
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
+      flush();
     };
   }, [pageKey, uid]);
 
   const resetPersistedState = useCallback(() => {
     const fresh = getDefault();
     skipNextWriteRef.current = true;
+    pendingRef.current = null;
     clearDraft(pageKey, uid);
     setState(fresh);
   }, [getDefault, pageKey, uid]);

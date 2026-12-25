@@ -25,6 +25,7 @@ import {
   DialogActions,
   Button,
 } from "@mui/material";
+import { useAuth } from "../contexts/UserAuthContext";
 import {
   Refresh,
   Download,
@@ -64,6 +65,8 @@ const EmailAnalytics: React.FC<EmailAnalyticsProps> = () => {
     message: string;
   }>({ open: false, severity: "success", message: "" });
 
+  const { sessionRestoredAt } = useAuth();
+
   const [endCampaignModal, setEndCampaignModal] = useState({
     open: false,
     campaignId: "",
@@ -72,7 +75,7 @@ const EmailAnalytics: React.FC<EmailAnalyticsProps> = () => {
 
   useEffect(() => {
     fetchAnalytics();
-  }, []);
+  }, [sessionRestoredAt]);
 
   const fetchAnalytics = async () => {
     setLoading(true);
@@ -238,7 +241,10 @@ const EmailAnalytics: React.FC<EmailAnalyticsProps> = () => {
         "prepopulateMailingCampaign",
         JSON.stringify(campaign)
       );
-      window.open("/mailing?fromAnalytics=1", "_blank");
+      window.open(
+        `/mailing?fromAnalytics=1&campaignId=${encodeURIComponent(campaign.campaignId)}`,
+        "_blank"
+      );
     } else if (campaign.status === "completed") {
       setAlert({
         open: true,

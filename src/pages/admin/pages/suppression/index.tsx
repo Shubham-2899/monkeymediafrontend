@@ -20,6 +20,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import { apiGet } from "../../../../utils/api";
 import { usePersistedState } from "../../../../utils/draftStorage";
+import { useAuth } from "../../../../contexts/UserAuthContext";
 
 interface ISuppression {
   email: string;
@@ -42,6 +43,7 @@ const DEFAULT_SUPPRESSION_STATE: SuppressionPersistedState = {
 const Suppression: React.FC = () => {
   const [suppressionData, setSuppressionData] = useState<ISuppression[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const { sessionRestoredAt } = useAuth();
   const [persisted, setPersisted] = usePersistedState<SuppressionPersistedState>(
     "admin_suppression_state",
     DEFAULT_SUPPRESSION_STATE
@@ -79,7 +81,7 @@ const Suppression: React.FC = () => {
 
   useEffect(() => {
     fetchSuppressionData();
-  }, [fetchSuppressionData]);
+  }, [fetchSuppressionData, sessionRestoredAt]);
 
   const handleReset = () => {
     const emptyDates = { fromDate: "", toDate: "" };

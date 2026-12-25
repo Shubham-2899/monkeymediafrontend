@@ -7,6 +7,7 @@ import {
 } from "@mui/material";
 import { DataGrid, GridColDef } from "@mui/x-data-grid";
 import { apiGet } from "../../utils/api";
+import { useAuth } from "../../contexts/UserAuthContext";
 import { IReport } from "../../utils/interface";
 import CloseIcon from "@mui/icons-material/Close";
 import AssessmentIcon from "@mui/icons-material/Assessment";
@@ -38,6 +39,7 @@ interface DailyRow {
 interface DailyTotals { sent: number; failed: number; total: number; }
 
 const DailySendingTab: React.FC = () => {
+  const { sessionRestoredAt } = useAuth();
   const [date, setDate] = useState(today());
   const [provider, setProvider] = useState("All");
   const [rows, setRows] = useState<DailyRow[]>([]);
@@ -62,7 +64,7 @@ const DailySendingTab: React.FC = () => {
     }
   }, [date, provider]);
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => { fetch(); }, [fetch, sessionRestoredAt]);
 
   return (
     <Box>
@@ -152,6 +154,7 @@ interface HourlyRow {
 }
 
 const HourlySendingTab: React.FC = () => {
+  const { sessionRestoredAt } = useAuth();
   const [date, setDate] = useState(today());
   const [rows, setRows] = useState<HourlyRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -170,7 +173,7 @@ const HourlySendingTab: React.FC = () => {
     }
   }, [date]);
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => { fetch(); }, [fetch, sessionRestoredAt]);
 
   // Build columns: Server | IP | H0–H23 | Total
   const hourColumns: GridColDef[] = [
@@ -236,6 +239,7 @@ const HourlySendingTab: React.FC = () => {
 // ─── Click Reports Tab (existing — unchanged) ─────────────────────────────────
 
 const ClickReportsTab: React.FC = () => {
+  const { sessionRestoredAt } = useAuth();
   const [reportData, setReportData] = useState<IReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 10 });
@@ -260,7 +264,7 @@ const ClickReportsTab: React.FC = () => {
 
   useEffect(() => {
     fetchReportData(paginationModel.page, paginationModel.pageSize);
-  }, [paginationModel, fetchReportData]);
+  }, [paginationModel, fetchReportData, sessionRestoredAt]);
 
   const handleSearch = (event: React.FormEvent) => {
     event.preventDefault();

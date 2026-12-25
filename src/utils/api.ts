@@ -85,6 +85,14 @@ async function resolveRequestToken(): Promise<string | null> {
   return firebaseToken ?? getStoredAuthToken();
 }
 
+/**
+ * Backends without the 401 guard change answer a missing or invalid token with NestJS's default
+ * 403 body. Permission denials there look the same, so callers must check the token as well.
+ */
+const isLegacyGuardRejection = (error: AxiosError): boolean =>
+  error.response?.status === 403 &&
+  (error.response.data as { message?: string } | undefined)?.message === "Forbidden resource";
+
 async function executeRequest(
   requestConfig: AxiosRequestConfig,
   customBaseUrl?: string,
@@ -112,9 +120,9 @@ async function executeRequest(
     if (error.response) {
       console.error(`Error with ${requestConfig.url}:`, error.response.data);
 
-      // Only 401 indicates a missing/expired/invalid token; 403 means an authenticated
-      // user lacks permission and should fail immediately without refreshing or showing the banner.
-      if (status === 401) {
+      // 401 indicates a missing/expired/invalid token. 403 means an authenticated user lacks
+      // permission and fails immediately, unless it is an older backend rejecting a stale token.
+      if (status === 401 || (isLegacyGuardRejection(error) && !isTokenFresh(tokenUsed))) {
         if (!hasRetried) {
           const renewedToken = await refreshTokenSingleFlight(tokenUsed);
           if (renewedToken) {

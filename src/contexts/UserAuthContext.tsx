@@ -16,10 +16,14 @@ import { AuthContextModel, AuthProviderProps } from "../Interfaces/index";
 import {
   AuthSessionPayload,
   decodeAuthToken,
+  getLogoutMarker,
   getStoredAuthToken,
   isTokenFresh,
+  markLogout,
   onSessionExpiredSignal,
   postAuthSyncMessage,
+  recordClockSkew,
+  serverNow,
   setStoredAuthToken,
   subscribeAuthSync,
   TAB_ID,
@@ -42,6 +46,23 @@ function buildFallbackUser(payload: {
   } as User;
 }
 
+/** Force-refresh the token. Null if that fails or the user logged out in the meantime. */
+async function refreshSession(): Promise<AuthSessionPayload | null> {
+  const currentUser = auth.currentUser;
+  const token = await getIdToken(true);
+  if (!currentUser || !token || auth.currentUser?.uid !== currentUser.uid) return null;
+  const claims = decodeAuthToken(token);
+  return {
+    token,
+    uid: currentUser.uid,
+    email: currentUser.email,
+    displayName: currentUser.displayName,
+    isAdmin: Boolean(claims?.isAdmin),
+    expiresAt: claims?.expiresAt ?? Date.now() + 3600_000,
+    issuedAt: Date.now(),
+  };
+}
+
 export function useAuth(): AuthContextModel {
   return useContext(userAuthContext);
 }
@@ -51,17 +72,23 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
   const [login, setLogin] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [sessionExpired, setSessionExpired] = useState(false);
-  const [renewedCrossTabAt, setRenewedCrossTabAt] = useState(0);
+  const [sessionExpired, setSessionExpiredState] = useState(false);
+  const [sessionRestoredAt, setSessionRestoredAt] = useState(0);
 
   const currentUidRef = useRef<string | null>(null);
   const lastBroadcastTokenRef = useRef<string | null>(null);
   const isExplicitLogoutRef = useRef(false);
+  const sessionExpiredRef = useRef(false);
   const refreshTimerRef = useRef<number | null>(null);
   const userInfoRef = useRef<{ email: string | null; displayName: string | null }>({
     email: null,
     displayName: null,
   });
+
+  const setSessionExpired = useCallback((expired: boolean) => {
+    sessionExpiredRef.current = expired;
+    setSessionExpiredState(expired);
+  }, []);
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -96,23 +123,12 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
       const delayMs = Math.min(
         MAX_TIMEOUT_MS,
-        Math.max(10_000, expiresAt - Date.now() - PROACTIVE_REFRESH_LEAD_MS)
+        Math.max(10_000, expiresAt - serverNow() - PROACTIVE_REFRESH_LEAD_MS)
       );
 
       refreshTimerRef.current = window.setTimeout(async () => {
-        if (!auth.currentUser) return;
-        const freshToken = await getIdToken(true);
-        if (freshToken) {
-          const claims = decodeAuthToken(freshToken);
-          const payload: AuthSessionPayload = {
-            token: freshToken,
-            uid: auth.currentUser.uid,
-            email: auth.currentUser.email,
-            displayName: auth.currentUser.displayName,
-            isAdmin: Boolean(claims?.isAdmin),
-            expiresAt: claims?.expiresAt ?? Date.now() + 3600_000,
-            issuedAt: Date.now(),
-          };
+        const payload = await refreshSession();
+        if (payload) {
           broadcastSession("AUTH_RENEWED", payload);
           scheduleProactiveRefresh(payload.expiresAt);
         }
@@ -123,8 +139,8 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
   const applySessionPayload = useCallback(
     (payload: AuthSessionPayload, fromCrossTab: boolean) => {
-      if (!isTokenFresh(payload.token, 5_000)) return;
-
+      // No expiry check here: tokens come straight from Firebase or from a tab that just got one
+      // there, and a wrong local clock must not block sign-in. Expired ones refresh on first use.
       const previousUid = currentUidRef.current;
       const isDifferentUser = Boolean(previousUid && previousUid !== payload.uid);
 
@@ -142,6 +158,9 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
       setIsAdmin(payload.isAdmin);
       setLogin(true);
+      if (sessionExpiredRef.current) {
+        setSessionRestoredAt(Date.now());
+      }
       setSessionExpired(false);
       setLoading(false);
 
@@ -156,12 +175,8 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
           return buildFallbackUser(payload);
         });
       }
-
-      if (fromCrossTab) {
-        setRenewedCrossTabAt(Date.now());
-      }
     },
-    [scheduleProactiveRefresh]
+    [scheduleProactiveRefresh, setSessionExpired]
   );
 
   async function logIn(email: string, password: string) {
@@ -173,6 +188,7 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
     const res = await signInWithEmailAndPassword(auth, email, password);
     const token = await res.user.getIdToken();
     if (token) {
+      recordClockSkew(token);
       const claims = decodeAuthToken(token);
       const payload: AuthSessionPayload = {
         token,
@@ -197,6 +213,7 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
   async function logOut() {
     const uid = currentUidRef.current;
+    markLogout();
     isExplicitLogoutRef.current = true;
     clearRefreshTimer();
     setStoredAuthToken(null);
@@ -231,11 +248,12 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     let initialSyncTimer: number | null = null;
-    let didReceiveSync = false;
+    let syncedToken: string | null = null;
+    let hadFirebaseUser = false;
 
     const unsubscribeSync = subscribeAuthSync(async (msg) => {
       if (msg.type === "AUTH_RENEWED" || msg.type === "SYNC_RESPONSE") {
-        didReceiveSync = true;
+        syncedToken = msg.payload.token;
         applySessionPayload(msg.payload, msg.type === "AUTH_RENEWED");
         return;
       }
@@ -259,28 +277,17 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
       }
 
       if (msg.type === "TOKEN_REFRESH_REQUEST") {
-        if (auth.currentUser) {
-          const freshToken = await getIdToken(true);
-          if (freshToken) {
-            const claims = decodeAuthToken(freshToken);
-            const payload: AuthSessionPayload = {
-              token: freshToken,
-              uid: auth.currentUser.uid,
-              email: auth.currentUser.email,
-              displayName: auth.currentUser.displayName,
-              isAdmin: Boolean(claims?.isAdmin),
-              expiresAt: claims?.expiresAt ?? Date.now() + 3600_000,
-              issuedAt: Date.now(),
-            };
-            applySessionPayload(payload, false);
-            broadcastSession("AUTH_RENEWED", payload, msg.requestId);
-          }
+        const payload = await refreshSession();
+        if (payload) {
+          applySessionPayload(payload, false);
+          broadcastSession("AUTH_RENEWED", payload, msg.requestId);
         }
         return;
       }
 
       if (msg.type === "AUTH_LOGOUT") {
         isExplicitLogoutRef.current = true;
+        syncedToken = null;
         clearRefreshTimer();
         setStoredAuthToken(null);
         lastBroadcastTokenRef.current = null;
@@ -298,16 +305,22 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
     });
 
     const unsubscribeExpired = onSessionExpiredSignal(() => {
-      setSessionExpired(true);
+      // Requests that fail after a logout are not an expired session
+      if (currentUidRef.current) setSessionExpired(true);
     });
 
     const unsubscribeAuth = onIdTokenChanged(auth, async (currentuser) => {
       if (currentuser) {
+        const logoutMarker = getLogoutMarker();
+        const isStale = () =>
+          auth.currentUser?.uid !== currentuser.uid || getLogoutMarker() !== logoutMarker;
         isExplicitLogoutRef.current = false;
+        hadFirebaseUser = true;
         let firebaseToken: string;
         try {
           firebaseToken = await currentuser.getIdToken();
         } catch (error) {
+          if (isStale()) return;
           // Avoid leaving loading=true if a persisted session's refresh token was revoked or fails.
           // Keep the current page mounted via sessionExpired when a user was already active.
           console.error("Error fetching Firebase ID token:", error);
@@ -322,6 +335,8 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
           setLoading(false);
           return;
         }
+        // Logged out while waiting for the token: the signed-out event handles the rest
+        if (isStale()) return;
         const firebaseClaims = decodeAuthToken(firebaseToken);
 
         // Keep a fresher cross-tab token for the same user if another tab renewed more recently
@@ -358,6 +373,7 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
 
       // Firebase has no local currentUser in this tab
       if (isExplicitLogoutRef.current) {
+        setStoredAuthToken(null);
         setUser(null);
         setLogin(false);
         setIsAdmin(false);
@@ -365,30 +381,22 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
         return;
       }
 
-      const storedToken = getStoredAuthToken();
-      if (storedToken && isTokenFresh(storedToken, 5_000)) {
-        const claims = decodeAuthToken(storedToken);
-        if (claims?.uid) {
-          applySessionPayload(
-            {
-              token: storedToken,
-              uid: claims.uid,
-              email: claims.email,
-              displayName: claims.email,
-              isAdmin: claims.isAdmin,
-              expiresAt: claims.expiresAt,
-              issuedAt: Date.now(),
-            },
-            false
-          );
-          return;
-        }
+      // A sibling tab already supplied a session while Firebase was starting up
+      if (!hadFirebaseUser && syncedToken && getStoredAuthToken() === syncedToken) {
+        setLoading(false);
+        return;
       }
+
+      // This tab's own stored token cannot be trusted: the user may have logged out elsewhere
+      // while the tab was closed or suspended.
+      setStoredAuthToken(null);
+      syncedToken = null;
 
       // Ask open sibling tabs for an active session before concluding logged out
       postAuthSyncMessage({ type: "SYNC_REQUEST", senderId: TAB_ID });
       initialSyncTimer = window.setTimeout(() => {
-        if (!didReceiveSync) {
+        if (!syncedToken) {
+          if (currentUidRef.current) setSessionExpired(true);
           setLoading(false);
         }
       }, 180);
@@ -401,7 +409,7 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
       unsubscribeExpired();
       unsubscribeSync();
     };
-  }, [applySessionPayload, broadcastSession, clearRefreshTimer]);
+  }, [applySessionPayload, broadcastSession, clearRefreshTimer, setSessionExpired]);
 
   const values: AuthContextModel = {
     user,
@@ -414,7 +422,7 @@ export function UserAuthContextProvider({ children }: AuthProviderProps) {
     isAdmin,
     loading,
     sessionExpired,
-    renewedCrossTabAt,
+    sessionRestoredAt,
     resetPassword,
   };
 

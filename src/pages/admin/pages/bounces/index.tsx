@@ -13,6 +13,7 @@ import SyncIcon from "@mui/icons-material/Sync";
 import CloseIcon from "@mui/icons-material/Close";
 import { apiGet, apiPost, apiDelete } from "../../../../utils/api";
 import { usePersistedState } from "../../../../utils/draftStorage";
+import { useAuth } from "../../../../contexts/UserAuthContext";
 
 interface BouncedEmail {
   _id: string;
@@ -49,6 +50,7 @@ const Bounces: React.FC = () => {
   const [bounces, setBounces] = useState<BouncedEmail[]>([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
+  const { sessionRestoredAt } = useAuth();
   const [persisted, setPersisted] = usePersistedState<BouncesPersistedState>(
     "admin_bounces_state",
     DEFAULT_BOUNCES_STATE
@@ -79,7 +81,7 @@ const Bounces: React.FC = () => {
     }
   }, [page, pageSize, filterDomain, filterType]);
 
-  useEffect(() => { fetchBounces(); }, [fetchBounces]);
+  useEffect(() => { fetchBounces(); }, [fetchBounces, sessionRestoredAt]);
 
   const handlePollAll = async () => {
     setPolling(true);

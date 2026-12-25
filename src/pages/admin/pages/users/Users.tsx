@@ -7,8 +7,10 @@ import ServerDataTable from "./ServerDataTable";
 import PeopleIcon from "@mui/icons-material/People";
 import AddIcon from "@mui/icons-material/Add";
 import { usePersistedState } from "../../../../utils/draftStorage";
+import { useAuth } from "../../../../contexts/UserAuthContext";
 
 const Users = () => {
+  const { sessionRestoredAt } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -44,7 +46,7 @@ const Users = () => {
       }
     };
     fetchUsers();
-  }, [paginationModel]);
+  }, [paginationModel, sessionRestoredAt]);
 
   const handleOpenModal = (serverData: any) => {
     setSelectedServerData(serverData);

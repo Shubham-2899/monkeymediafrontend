@@ -20,6 +20,7 @@ import { useLocation } from "react-router-dom";
 import { Mode, CampaignStats } from "../../Interfaces";
 import TemplateBuilder from "../../components/TemplateBuilder";
 import { usePersistedState } from "../../utils/draftStorage";
+import { useAuth } from "../../contexts/UserAuthContext";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -70,12 +71,26 @@ const DEFAULT_MAILING_DRAFT: MailingDraft = {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Campaigns opened from Analytics are saved separately from the user's own unfinished draft.
+ * The key remounts the form when the URL switches between the two.
+ */
 const EmailForm: React.FC = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const draftKey = params.get("fromAnalytics")
+    ? `mailing_form_analytics:${params.get("campaignId") ?? ""}`
+    : "mailing_form";
+  return <EmailFormContent key={draftKey} draftKey={draftKey} />;
+};
+
+const EmailFormContent: React.FC<{ draftKey: string }> = ({ draftKey }) => {
   const location = useLocation();
+  const { sessionRestoredAt } = useAuth();
 
   // ── Persisted form & config state ───────────────────────────────────────────
   const [draft, setDraft] = usePersistedState<MailingDraft>(
-    "mailing_form",
+    draftKey,
     DEFAULT_MAILING_DRAFT
   );
   const {
@@ -164,7 +179,7 @@ const EmailForm: React.FC = () => {
     if (!campaignId) { setCampaignStats(null); return; }
     const t = setTimeout(() => fetchCampaignStats(campaignId), 600);
     return () => clearTimeout(t);
-  }, [campaignId, fetchCampaignStats]);
+  }, [campaignId, fetchCampaignStats, sessionRestoredAt]);
 
   // Auto-poll every 30s while campaign is running
   useEffect(() => {
@@ -190,14 +205,25 @@ const EmailForm: React.FC = () => {
           })
         );
         setServerIps(options);
-        if (options.length > 0) {
-          setDraft((prev) => ({ ...prev, selectedIp: prev.selectedIp || options[0].value }));
-        }
       } catch (err) {
         console.error("Error fetching IPs:", err);
       }
     })();
-  }, [setDraft]);
+  }, [sessionRestoredAt]);
+
+  // Saved drafts and campaigns can name an IP that has since been removed
+  useEffect(() => {
+    if (serverIps.length === 0 || serverIps.some((ip) => ip.value === selectedIp)) return;
+    const replacement = serverIps[0].value;
+    updateField("selectedIp", replacement);
+    if (selectedIp) {
+      setAlert({
+        open: true,
+        severity: "warning",
+        message: `Server IP "${selectedIp}" is no longer available. Switched to "${replacement}" — check it before sending.`,
+      });
+    }
+  }, [serverIps, selectedIp, updateField]);
 
   // ── Pre-populate from analytics ─────────────────────────────────────────────
   useEffect(() => {
@@ -207,20 +233,26 @@ const EmailForm: React.FC = () => {
     if (!stored) return;
     try {
       const data = JSON.parse(stored);
-      setDraft((prev) => ({
-        ...prev,
+      const expectedId = params.get("campaignId");
+      if (expectedId && data.campaignId !== expectedId) return;
+      const template = decodeURIComponent(data.emailTemplate || "");
+      // Start from defaults so no setting carries over from another draft
+      setDraft({
+        ...DEFAULT_MAILING_DRAFT,
         from: data.from || "",
         fromName: data.fromName || "",
         subject: data.subject || "",
-        emailTemplate: decodeURIComponent(data.emailTemplate || ""),
+        emailTemplate: template,
         templateType: data.templateType || "html",
         offerId: data.offerId || "",
-        selectedIp: data.selectedIp || prev.selectedIp || "",
+        selectedIp: data.selectedIp || "",
         campaignId: data.campaignId || "",
         batchSize: data.batchSize || 5,
         delay: data.delay || 10,
+        ipMode: data.ipMode === "round-robin" ? "round-robin" : "single",
+        checkpointInterval: data.checkpointInterval ?? "",
         mode: "bulk",
-      }));
+      });
       const timer = window.setTimeout(() => {
         localStorage.removeItem("prepopulateMailingCampaign");
       }, 1000);
@@ -236,6 +268,10 @@ const EmailForm: React.FC = () => {
     }
     if (validateEmail(from)) {
       showAlert("error", "Please enter a valid from email address.");
+      return false;
+    }
+    if (!serverIps.some((ip) => ip.value === selectedIp)) {
+      showAlert("error", "No available server IP is selected. Reload the page if the list is empty.");
       return false;
     }
     return true;

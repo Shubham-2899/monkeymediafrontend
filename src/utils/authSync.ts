@@ -2,6 +2,9 @@ import { jwtDecode } from "jwt-decode";
 
 export const AUTH_TOKEN_STORAGE_KEY = "authToken";
 const AUTH_CHANNEL_NAME = "raspix_auth_sync_v1";
+const LOGOUT_MARKER_KEY = "raspix_auth_logout_v1";
+const CLOCK_SKEW_KEY = "raspix_clock_skew_v1";
+const MIN_CLOCK_SKEW_MS = 60_000;
 
 export interface AuthSessionPayload {
   token: string;
@@ -45,6 +48,7 @@ export interface DecodedTokenClaims {
   email: string | null;
   isAdmin: boolean;
   expiresAt: number;
+  issuedAt: number;
 }
 
 const createTabId = (): string => {
@@ -80,6 +84,7 @@ export function decodeAuthToken(token: string | null | undefined): DecodedTokenC
       email?: string;
       admin?: boolean;
       exp?: number;
+      iat?: number;
     }>(token);
     const expiresAt = typeof decoded.exp === "number" ? decoded.exp * 1000 : 0;
     return {
@@ -87,16 +92,64 @@ export function decodeAuthToken(token: string | null | undefined): DecodedTokenC
       email: decoded.email ?? null,
       isAdmin: Boolean(decoded.admin),
       expiresAt,
+      issuedAt: typeof decoded.iat === "number" ? decoded.iat * 1000 : 0,
     };
   } catch {
     return null;
   }
 }
 
+// How far this computer's clock is ahead of the token issuer's (negative when behind).
+let clockSkewMs = 0;
+
+/** Call only with a token that was issued just now; a cached token would overstate the skew. */
+export function recordClockSkew(justIssuedToken: string): void {
+  const issuedAt = decodeAuthToken(justIssuedToken)?.issuedAt;
+  if (!issuedAt) return;
+  const skew = Date.now() - issuedAt;
+  clockSkewMs = Math.abs(skew) >= MIN_CLOCK_SKEW_MS ? skew : 0;
+  try {
+    localStorage.setItem(CLOCK_SKEW_KEY, String(clockSkewMs));
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
+}
+
+/** Current time corrected for a wrong local clock, for comparing with token expiry. */
+export function serverNow(): number {
+  try {
+    const stored = Number(localStorage.getItem(CLOCK_SKEW_KEY) ?? clockSkewMs);
+    if (Number.isFinite(stored)) clockSkewMs = stored;
+  } catch {
+    // Fall back to the in-memory value
+  }
+  return Date.now() - clockSkewMs;
+}
+
+let logoutMarker = "";
+
+/** Changes on every logout in any tab, so async work can tell that a logout happened meanwhile. */
+export function getLogoutMarker(): string {
+  try {
+    return localStorage.getItem(LOGOUT_MARKER_KEY) ?? logoutMarker;
+  } catch {
+    return logoutMarker;
+  }
+}
+
+export function markLogout(): void {
+  logoutMarker = `${TAB_ID}_${Date.now()}`;
+  try {
+    localStorage.setItem(LOGOUT_MARKER_KEY, logoutMarker);
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
+}
+
 export function isTokenFresh(token: string | null | undefined, bufferMs = 0): boolean {
   const claims = decodeAuthToken(token);
   if (!claims || !claims.expiresAt) return false;
-  return claims.expiresAt - bufferMs > Date.now();
+  return claims.expiresAt - bufferMs > serverNow();
 }
 
 export function getStoredAuthToken(): string | null {
