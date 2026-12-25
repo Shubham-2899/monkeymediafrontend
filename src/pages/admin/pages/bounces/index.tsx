@@ -12,6 +12,8 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import SyncIcon from "@mui/icons-material/Sync";
 import CloseIcon from "@mui/icons-material/Close";
 import { apiGet, apiPost, apiDelete } from "../../../../utils/api";
+import { usePersistedState } from "../../../../utils/draftStorage";
+import { useAuth } from "../../../../contexts/UserAuthContext";
 
 interface BouncedEmail {
   _id: string;
@@ -30,14 +32,30 @@ interface PollResult {
   message?: string;
 }
 
+interface BouncesPersistedState {
+  page: number;
+  pageSize: number;
+  filterDomain: string;
+  filterType: "" | "hard" | "soft";
+}
+
+const DEFAULT_BOUNCES_STATE: BouncesPersistedState = {
+  page: 1,
+  pageSize: 10,
+  filterDomain: "",
+  filterType: "",
+};
+
 const Bounces: React.FC = () => {
   const [bounces, setBounces] = useState<BouncedEmail[]>([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [filterDomain, setFilterDomain] = useState("");
-  const [filterType, setFilterType] = useState<"" | "hard" | "soft">("");
+  const { sessionRestoredAt } = useAuth();
+  const [persisted, setPersisted] = usePersistedState<BouncesPersistedState>(
+    "admin_bounces_state",
+    DEFAULT_BOUNCES_STATE
+  );
+  const { page, pageSize, filterDomain, filterType } = persisted;
   const [polling, setPolling] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: "success" | "error" | "info" }>
@@ -63,7 +81,7 @@ const Bounces: React.FC = () => {
     }
   }, [page, pageSize, filterDomain, filterType]);
 
-  useEffect(() => { fetchBounces(); }, [fetchBounces]);
+  useEffect(() => { fetchBounces(); }, [fetchBounces, sessionRestoredAt]);
 
   const handlePollAll = async () => {
     setPolling(true);
@@ -151,7 +169,9 @@ const Bounces: React.FC = () => {
           label="Filter by domain"
           size="small"
           value={filterDomain}
-          onChange={(e) => { setFilterDomain(e.target.value); setPage(1); }}
+          onChange={(e) =>
+            setPersisted((p) => ({ ...p, filterDomain: e.target.value, page: 1 }))
+          }
           placeholder="e.g. rapidnest.org"
           sx={{ minWidth: 220 }}
         />
@@ -160,7 +180,13 @@ const Bounces: React.FC = () => {
           select
           size="small"
           value={filterType}
-          onChange={(e) => { setFilterType(e.target.value as "" | "hard" | "soft"); setPage(1); }}
+          onChange={(e) =>
+            setPersisted((p) => ({
+              ...p,
+              filterType: e.target.value as "" | "hard" | "soft",
+              page: 1,
+            }))
+          }
           sx={{ minWidth: 150 }}
         >
           <MenuItem value="">All types</MenuItem>
@@ -170,7 +196,9 @@ const Bounces: React.FC = () => {
         <Button
           variant="text"
           size="small"
-          onClick={() => { setFilterDomain(""); setFilterType(""); setPage(1); }}
+          onClick={() =>
+            setPersisted((p) => ({ ...p, filterDomain: "", filterType: "", page: 1 }))
+          }
           sx={{ textTransform: "none" }}
         >
           Clear filters
@@ -274,9 +302,17 @@ const Bounces: React.FC = () => {
             component="div"
             count={total}
             page={page - 1}
-            onPageChange={(_, newPage) => setPage(newPage + 1)}
+            onPageChange={(_, newPage) =>
+              setPersisted((p) => ({ ...p, page: newPage + 1 }))
+            }
             rowsPerPage={pageSize}
-            onRowsPerPageChange={(e) => { setPageSize(parseInt(e.target.value)); setPage(1); }}
+            onRowsPerPageChange={(e) =>
+              setPersisted((p) => ({
+                ...p,
+                pageSize: parseInt(e.target.value),
+                page: 1,
+              }))
+            }
             rowsPerPageOptions={[10, 20, 50, 100]}
           />
         </TableContainer>

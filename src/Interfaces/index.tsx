@@ -17,6 +17,9 @@ export interface AuthContextModel {
   login: boolean;
   isAdmin: boolean;
   loading: boolean;
+  sessionExpired: boolean;
+  /** Set each time an expired session becomes valid again; pages refetch when it changes. */
+  sessionRestoredAt: number;
   setLogin: React.Dispatch<React.SetStateAction<boolean>>;
   logIn(email: string, password: string): Promise<void | UserCredential>;
   signUp(

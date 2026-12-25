@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import {
   Box,
   Typography,
@@ -19,6 +19,8 @@ import BlockIcon from "@mui/icons-material/Block";
 import SearchIcon from "@mui/icons-material/Search";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import { apiGet } from "../../../../utils/api";
+import { usePersistedState } from "../../../../utils/draftStorage";
+import { useAuth } from "../../../../contexts/UserAuthContext";
 
 interface ISuppression {
   email: string;
@@ -26,35 +28,42 @@ interface ISuppression {
   domain: string;
 }
 
+interface SuppressionPersistedState {
+  paginationModel: { page: number; pageSize: number };
+  filterDates: { fromDate: string; toDate: string };
+  appliedFilterDates: { fromDate: string; toDate: string };
+}
+
+const DEFAULT_SUPPRESSION_STATE: SuppressionPersistedState = {
+  paginationModel: { page: 0, pageSize: 10 },
+  filterDates: { fromDate: "", toDate: "" },
+  appliedFilterDates: { fromDate: "", toDate: "" },
+};
+
 const Suppression: React.FC = () => {
   const [suppressionData, setSuppressionData] = useState<ISuppression[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [paginationModel, setPaginationModel] = useState({
-    page: 0,
-    pageSize: 10,
-  });
+  const { sessionRestoredAt } = useAuth();
+  const [persisted, setPersisted] = usePersistedState<SuppressionPersistedState>(
+    "admin_suppression_state",
+    DEFAULT_SUPPRESSION_STATE
+  );
+  const { paginationModel, filterDates, appliedFilterDates } = persisted;
   const [totalElements, setTotalElements] = useState<number>(0);
-  const [filterDates, setFilterDates] = useState<{
-    fromDate: string;
-    toDate: string;
-  }>({
-    fromDate: "",
-    toDate: "",
-  });
   const [alert, setAlert] = useState({
     open: false,
     severity: "success" as "success" | "error",
     message: "",
   });
 
-  const fetchSuppressionData = async () => {
+  const fetchSuppressionData = useCallback(async () => {
     setLoading(true);
     try {
       const { page, pageSize } = paginationModel;
       const response = await apiGet(
         `/email_list/suppressions?page=${page + 1}&limit=${pageSize}&fromDate=${
-          filterDates.fromDate
-        }&toDate=${filterDates.toDate}`
+          appliedFilterDates.fromDate
+        }&toDate=${appliedFilterDates.toDate}`
       );
       console.log("🚀 ~ fetchSuppressionData ~ response.data:", response.data);
       setSuppressionData(response.data.data);
@@ -68,15 +77,19 @@ const Suppression: React.FC = () => {
       });
       setLoading(false);
     }
-  };
+  }, [paginationModel, appliedFilterDates]);
 
   useEffect(() => {
     fetchSuppressionData();
-  }, [paginationModel]);
+  }, [fetchSuppressionData, sessionRestoredAt]);
 
   const handleReset = () => {
-    setFilterDates({ fromDate: "", toDate: "" });
-    setPaginationModel({ page: 0, pageSize: paginationModel.pageSize });
+    const emptyDates = { fromDate: "", toDate: "" };
+    setPersisted((prev) => ({
+      filterDates: emptyDates,
+      appliedFilterDates: emptyDates,
+      paginationModel: { page: 0, pageSize: prev.paginationModel.pageSize },
+    }));
   };
 
   const columns: GridColDef[] = [
@@ -159,7 +172,11 @@ const Suppression: React.FC = () => {
               onSubmit={(e) => {
                 e.preventDefault();
                 console.log("🚀 ~ filterDates:", filterDates);
-                setPaginationModel({ page: 0, pageSize: paginationModel.pageSize });
+                setPersisted((prev) => ({
+                  ...prev,
+                  appliedFilterDates: prev.filterDates,
+                  paginationModel: { page: 0, pageSize: prev.paginationModel.pageSize },
+                }));
               }}
               sx={{
                 display: "flex",
@@ -175,9 +192,12 @@ const Suppression: React.FC = () => {
                 InputLabelProps={{ shrink: true }}
                 value={filterDates.fromDate}
                 onChange={(e) =>
-                  setFilterDates((prev) => ({
+                  setPersisted((prev) => ({
                     ...prev,
-                    fromDate: e.target.value,
+                    filterDates: {
+                      ...prev.filterDates,
+                      fromDate: e.target.value,
+                    },
                   }))
                 }
                 sx={{ minWidth: 150, background: "white", borderRadius: 1 }}
@@ -189,9 +209,12 @@ const Suppression: React.FC = () => {
                 InputLabelProps={{ shrink: true }}
                 value={filterDates.toDate}
                 onChange={(e) =>
-                  setFilterDates((prev) => ({
+                  setPersisted((prev) => ({
                     ...prev,
-                    toDate: e.target.value,
+                    filterDates: {
+                      ...prev.filterDates,
+                      toDate: e.target.value,
+                    },
                   }))
                 }
                 sx={{ minWidth: 150, background: "white", borderRadius: 1 }}
@@ -271,7 +294,9 @@ const Suppression: React.FC = () => {
                   pageSizeOptions={[10, 25, 50, 100]}
                   paginationMode="server"
                   paginationModel={paginationModel}
-                  onPaginationModelChange={(newModel) => setPaginationModel(newModel)}
+                  onPaginationModelChange={(newModel) =>
+                    setPersisted((prev) => ({ ...prev, paginationModel: newModel }))
+                  }
                   sx={{
                     border: "none",
                     "& .MuiDataGrid-cell": {

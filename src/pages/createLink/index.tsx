@@ -20,6 +20,7 @@ import { encrypt } from "../../utils/crypto";
 import LinkIcon from "@mui/icons-material/Link";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CheckIcon from "@mui/icons-material/Check";
+import { usePersistedState } from "../../utils/draftStorage";
 
 // Prepends https:// when a domain has no http:// or https:// scheme and strips trailing slashes.
 // Explicit http:// is preserved; without a scheme, links resolve relative to mailing.raspixmedia.com.
@@ -36,14 +37,45 @@ const normalizeDomain = (rawDomain: string): string => {
 
 interface CreateLinkProps {}
 
+interface CreateLinkDraft {
+  domain: string;
+  offerId: string;
+  linkPattern: string;
+  redirectLink: string;
+  generatedLink: string;
+  linkType: string;
+  campaignId: string;
+}
+
+const DEFAULT_CREATE_LINK_DRAFT: CreateLinkDraft = {
+  domain: "",
+  offerId: "",
+  linkPattern: "",
+  redirectLink: "",
+  generatedLink: "",
+  linkType: "Subscribe link",
+  campaignId: "",
+};
+
 const CreateLink: React.FC<CreateLinkProps> = () => {
-  const [domain, setDomain] = useState<string>("");
-  const [offerId, setOfferId] = useState<string>("");
-  const [linkPattern, setLinkPattern] = useState<string>("");
-  const [redirectLink, setRedirectLink] = useState<string>("");
-  const [generatedLink, setGeneratedLink] = useState<string>("");
-  const [linkType, setLinkType] = useState<string>("Subscribe link");
-  const [campaignId, setCampaignId] = useState<string>("");
+  const [draft, setDraft] = usePersistedState<CreateLinkDraft>(
+    "create_link_form",
+    DEFAULT_CREATE_LINK_DRAFT
+  );
+  const {
+    domain,
+    offerId,
+    linkPattern,
+    redirectLink,
+    generatedLink,
+    linkType,
+    campaignId,
+  } = draft;
+
+  const updateField = <K extends keyof CreateLinkDraft>(
+    field: K,
+    value: CreateLinkDraft[K]
+  ) => setDraft((prev) => ({ ...prev, [field]: value }));
   const [copied, setCopied] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [alert, setAlert] = useState({
@@ -76,7 +108,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
       });
       return;
     }
-    if (normalizedDomain !== domain) setDomain(normalizedDomain);
+    if (normalizedDomain !== domain) updateField("domain", normalizedDomain);
     setLoading(true);
 
     try {
@@ -88,7 +120,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
         linkType: linkType,
         campaignId: campaignId,
       });
-      setGeneratedLink(response.data.finalRedirectLink);
+      updateField("generatedLink", response.data.finalRedirectLink);
       console.log(`Generated Link: ${response.data.finalRedirectLink}`);
       setAlert({
         open: true,
@@ -117,13 +149,13 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
       });
       return;
     }
-    if (normalizedDomain !== domain) setDomain(normalizedDomain);
+    if (normalizedDomain !== domain) updateField("domain", normalizedDomain);
     setLoading(true);
 
     try {
       const param = `campaignId=${campaignId}&offerId=${offerId}`;
       const urlEncodedParam = encrypt(param);
-      setGeneratedLink(`${normalizedDomain}/content/${urlEncodedParam}`);
+      updateField("generatedLink", `${normalizedDomain}/content/${urlEncodedParam}`);
       console.log(
         `Generated Open track Link: ${normalizedDomain}/content/${urlEncodedParam}`
       );
@@ -248,7 +280,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                 </FormLabel>
                 <Select
                   value={linkType}
-                  onChange={(e) => setLinkType(e.target.value)}
+                  onChange={(e) => updateField("linkType", e.target.value)}
                   fullWidth
                   size="small"
                   sx={{
@@ -281,10 +313,10 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   required
                   size="small"
                   value={domain}
-                  onChange={(e) => setDomain(e.target.value)}
+                  onChange={(e) => updateField("domain", e.target.value)}
                   onBlur={() => {
                     // Format immediately so the user sees the exact domain URL being submitted.
-                    if (domain.trim()) setDomain(normalizeDomain(domain));
+                    if (domain.trim()) updateField("domain", normalizeDomain(domain));
                   }}
                   placeholder="https://healthcare.info"
                   fullWidth
@@ -316,7 +348,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   required
                   size="small"
                   value={campaignId}
-                  onChange={(e) => setCampaignId(e.target.value)}
+                  onChange={(e) => updateField("campaignId", e.target.value)}
                   placeholder="Affiliate Campaign ID"
                   fullWidth
                   sx={{
@@ -347,7 +379,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   required
                   size="small"
                   value={offerId}
-                  onChange={(e) => setOfferId(e.target.value)}
+                  onChange={(e) => updateField("offerId", e.target.value)}
                   placeholder="Enter Offer ID"
                   fullWidth
                   sx={{
@@ -378,7 +410,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   required
                   size="small"
                   value={linkPattern}
-                  onChange={(e) => setLinkPattern(e.target.value)}
+                  onChange={(e) => updateField("linkPattern", e.target.value)}
                   placeholder="/abc123/xyz456"
                   fullWidth
                   disabled={linkType === "Open Track link"}
@@ -413,7 +445,7 @@ const CreateLink: React.FC<CreateLinkProps> = () => {
                   required
                   size="small"
                   value={redirectLink}
-                  onChange={(e) => setRedirectLink(e.target.value)}
+                  onChange={(e) => updateField("redirectLink", e.target.value)}
                   placeholder="https://example.com/redirect"
                   fullWidth
                   disabled={linkType === "Open Track link"}

@@ -6,15 +6,21 @@ import ReusableModal from "../../../../components/ReusableModal";
 import ServerDataTable from "./ServerDataTable";
 import PeopleIcon from "@mui/icons-material/People";
 import AddIcon from "@mui/icons-material/Add";
+import { usePersistedState } from "../../../../utils/draftStorage";
+import { useAuth } from "../../../../contexts/UserAuthContext";
 
 const Users = () => {
+  const { sessionRestoredAt } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [paginationModel, setPaginationModel] = useState({
-    page: 0,
-    pageSize: 10,
-  });
+  const [paginationModel, setPaginationModel] = usePersistedState(
+    "admin_users_pagination",
+    {
+      page: 0,
+      pageSize: 10,
+    }
+  );
   const [totalElements, setTotalElements] = useState<number>(0);
   const [openModal, setOpenModal] = useState(false);
   const [selectedServerData, setSelectedServerData] = useState([]);
@@ -40,7 +46,7 @@ const Users = () => {
       }
     };
     fetchUsers();
-  }, [paginationModel]);
+  }, [paginationModel, sessionRestoredAt]);
 
   const handleOpenModal = (serverData: any) => {
     setSelectedServerData(serverData);

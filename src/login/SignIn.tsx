@@ -1,7 +1,7 @@
 import * as React from "react";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Avatar,
   Button,
@@ -23,9 +23,19 @@ const Signin = () => {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const navigate = useNavigate();
-  const { logIn, setLogin } = useUserAuth();
+  const location = useLocation();
+  const { logIn, setLogin, user, loading: authLoading, sessionExpired } = useUserAuth();
 
   const [password, setPassword] = useState("");
+
+  const fromState = (
+    location.state as {
+      from?: { pathname?: string; search?: string; hash?: string };
+    } | null
+  )?.from;
+  const redirectTarget = fromState?.pathname
+    ? `${fromState.pathname}${fromState.search ?? ""}${fromState.hash ?? ""}`
+    : "/home";
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,12 +43,8 @@ const Signin = () => {
     setLoading(true);
     try {
       await logIn(email, password);
-      // let token = (res?.user as unknown as OAuthCredential).accessToken;
-      // token && sessionStorage.setItem("authToken", token);
-      // const userData = JSON.stringify(res?.user);
-      // if (userData) sessionStorage.setItem("user", userData);
       setLogin(true);
-      navigate("/home");
+      navigate(redirectTarget, { replace: true });
     } catch (err: any) {
       console.log("🚀 ~ handleSubmit ~ err:", err);
 
@@ -47,13 +53,13 @@ const Signin = () => {
     setLoading(false);
   }
 
+  // Leave /signin once a valid session exists: already signed in, restored on reload, or
+  // renewed by another tab. An expired session stays here so the user can sign in again.
   useEffect(() => {
-    const authToken = sessionStorage.getItem("authToken");
-    if (authToken) {
-      navigate("/home");
+    if (!authLoading && user && !sessionExpired) {
+      navigate(redirectTarget, { replace: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [authLoading, user, sessionExpired, navigate, redirectTarget]);
 
   return (
     <>

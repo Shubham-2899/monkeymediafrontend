@@ -14,6 +14,7 @@ import {
 import * as yup from "yup";
 import { apiPost } from "../../../../utils/api";
 import EmailIcon from "@mui/icons-material/Email";
+import { usePersistedState } from "../../../../utils/draftStorage";
 
 const emailSchema = yup
   .array()
@@ -37,10 +38,23 @@ const downloadDemoCSV = () => {
   window.URL.revokeObjectURL(url);
 };
 
+interface AddEmailsDraft {
+  emails: string;
+  campaignId: string;
+}
+
+const DEFAULT_ADD_EMAILS_DRAFT: AddEmailsDraft = {
+  emails: "",
+  campaignId: "",
+};
+
 const AddEmails: React.FC = () => {
-  const [emails, setEmails] = useState<string>("");
+  const [draft, setDraft] = usePersistedState<AddEmailsDraft>(
+    "admin_add_emails_state",
+    DEFAULT_ADD_EMAILS_DRAFT
+  );
+  const { emails, campaignId } = draft;
   const [file, setFile] = useState<File | null>(null);
-  const [campaignId, setCampaignId] = useState<string>("");
   const [emailLoading, setEmailLoading] = useState<boolean>(false);
   const [fileLoading, setFileLoading] = useState<boolean>(false);
   const [snackbar, setSnackbar] = useState<{
@@ -73,7 +87,7 @@ const AddEmails: React.FC = () => {
           message: "Emails successfully added!",
           severity: "success",
         });
-        setEmails("");
+        setDraft((prev) => ({ ...prev, emails: "" }));
       }
     } catch (err: unknown) {
       const errorMessage =
@@ -213,7 +227,9 @@ const AddEmails: React.FC = () => {
                 multiline
                 rows={3}
                 value={emails}
-                onChange={(e) => setEmails(e.target.value)}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, emails: e.target.value }))
+                }
                 margin="normal"
                 InputProps={{ sx: { borderRadius: 2, background: "#f5f6fa" } }}
                 aria-label="Enter emails"
@@ -300,7 +316,9 @@ const AddEmails: React.FC = () => {
                   label="Campaign ID"
                   variant="outlined"
                   value={campaignId}
-                  onChange={(e) => setCampaignId(e.target.value)}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, campaignId: e.target.value }))
+                  }
                   sx={{ width: 320, background: "#f5f6fa", borderRadius: 2 }}
                   size="small"
                   required

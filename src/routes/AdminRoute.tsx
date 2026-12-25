@@ -1,11 +1,13 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/UserAuthContext";
 import { Box, CircularProgress } from "@mui/material";
+import SessionExpiredBanner from "../components/SessionExpiredBanner";
 
 const AdminRoute = () => {
   const { user, isAdmin, loading } = useAuth();
+  const location = useLocation();
 
-  // Show loading state until Firebase finishes checking auth status
+  // Show loading state until Firebase / cross-tab sync finishes checking auth status
   if (loading) {
     return (
       <Box
@@ -22,13 +24,22 @@ const AdminRoute = () => {
     );
   }
 
-  // If the user is not authenticated or not an admin, redirect to home
-  if (!user || !isAdmin) {
-    return <Navigate to="/" />;
+  if (!user) {
+    return <Navigate to="/signin" state={{ from: location }} replace />;
+  }
+
+  // If the user is authenticated and not an admin, redirect to home
+  if (!isAdmin) {
+    return <Navigate to="/" replace />;
   }
 
   // If the user is authenticated and an admin, allow access to child routes
-  return <Outlet />;
+  return (
+    <>
+      <SessionExpiredBanner />
+      <Outlet />
+    </>
+  );
 };
 
 export default AdminRoute;
